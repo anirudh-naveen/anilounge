@@ -44,6 +44,7 @@ import {
 } from '../utils/catalogTabs.js'
 import { validationResult } from 'express-validator'
 import { sendError } from '../utils/httpError.js'
+import { clampListLimit, toSearchRow } from '../utils/catalogList.js'
 import { censorText } from '../utils/moderation.js'
 import { query as dbQuery, startSession, withReplica } from '../../config/postgres.js'
 import { clearWatchHistory, recordBacklog, recordWatch } from '../services/watchEvents.js'
@@ -123,7 +124,8 @@ const flagSeriesWithSeasons = async (rows) => {
 export const getContent = async (req, res) => {
   const startTime = Date.now()
   try {
-    const limit = parseInt(req.query.limit) || 20
+    const searchList = req.query.seasons === '1'
+    const limit = clampListLimit(req.query.limit, { searchList })
     const contentType = req.query.type || 'all'
     const tab =
       contentType === 'tv'
@@ -144,9 +146,7 @@ export const getContent = async (req, res) => {
           : {}
     // Schedule tabs choose their own TV rows (seasons or series, see SCHEDULED_TV).
     const typeQuery =
-      contentType === 'tv' && tab !== 'popular'
-        ? {}
-        : matchContentType(contentType, req.query.seasons === '1')
+      contentType === 'tv' && tab !== 'popular' ? {} : matchContentType(contentType, searchList)
     const query = mergeCatalogQuery(typeQuery, tabQuery)
 
     const total = await withReplica(() => Content.countDocuments(query))
@@ -164,7 +164,7 @@ export const getContent = async (req, res) => {
 
     res.json({
       success: true,
-      data: content,
+      data: searchList ? content.map(toSearchRow) : content,
       pagination: {
         currentPage: page,
         totalPages,

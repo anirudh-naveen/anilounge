@@ -235,15 +235,16 @@ const loadMovie = async (movieId: string) => {
   fetchCharacters(movieId)
 
   const cached = contentStore.findContentById(movieId)
-  if (cached) {
+  if (cached && !cached.summary) {
     movie.value = cached
     contentStore.cacheContent(cached, true)
     loading.value = false
     return
   }
 
-  loading.value = true
-  movie.value = null
+  // A search-list row paints at once while the full title loads.
+  loading.value = !cached
+  movie.value = cached || null
 
   try {
     const response = await contentAPI.getContentById(movieId)
@@ -253,7 +254,7 @@ const loadMovie = async (movieId: string) => {
     loading.value = false
   } catch (err) {
     if (requestId !== detailsRequestId) return
-    error.value = err instanceof Error ? err.message : 'Failed to load movie'
+    if (!cached) error.value = err instanceof Error ? err.message : 'Failed to load movie'
     loading.value = false
   }
 }
