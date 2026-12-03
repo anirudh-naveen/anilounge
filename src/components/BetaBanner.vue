@@ -1,8 +1,8 @@
 <!--
   BetaBanner.vue — site-wide beta notice (component).
 
-  Displays a dismissible preview banner with a link to the feedback page and an invite to
-  join the Discord to contribute to the open-source project.
+  Displays a dismissible preview banner with a link to the feedback page and a link to the
+  GitHub repository for people who want to contribute to the open-source project.
 -->
 <template>
   <div v-if="showBanner" class="beta-banner">
@@ -18,12 +18,12 @@
         <span class="beta-contribute">
           AniLounge is open source. Want to help build it?
           <a
-            :href="DISCORD_INVITE_URL"
+            :href="GITHUB_REPO_URL"
             target="_blank"
             rel="noopener noreferrer"
             class="feedback-link"
-            data-testid="beta-discord"
-            >Join our Discord to contribute</a
+            data-testid="beta-github"
+            >Contribute on GitHub</a
           >.
         </span>
       </span>
@@ -34,7 +34,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { DISCORD_INVITE_URL } from '@/utils/community'
+import { GITHUB_REPO_URL } from '@/utils/community'
 
 const showBanner = ref(true)
 

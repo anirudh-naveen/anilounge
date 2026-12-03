@@ -37,6 +37,9 @@ import { seasonRowName } from '../utils/seasonPlan.js'
 import { uniqueTitles } from '../utils/titles.js'
 import { personNameKey, romajiNameKey } from '../utils/entities.js'
 
+/** Days after a season ends that the airing refresh keeps re-importing it (scores settle). */
+const SETTLE_DAYS = 60
+
 /**
  * Each source's snapshot of a watchable. Seasons skip TMDB's show (their series
  * holds it); AniList is looked up by MAL id when the row has no AniList id.
@@ -935,9 +938,13 @@ export async function importStandalone(contentId, { save = {} } = {}) {
 }
 
 /**
- * Re-import shows with a season airing now or starting within two weeks, so their
- * episodes (titles, air times, stills) and schedules stay current. Most recently
- * refreshed last.
+ * Re-import shows with a season airing now, starting within two weeks, or finished in
+ * the last SETTLE_DAYS, so their episodes (titles, air times, stills), schedules, and
+ * scores stay current. Scores keep moving for weeks after a finale (and a season
+ * released all at once goes straight from upcoming to finished): stopping at the
+ * finale would leave the release-week score, from a handful of early voters, for good.
+ * A season without an end date is taken to end a week per episode after it starts.
+ * Most recently refreshed last.
  * @param {{ limit?: number }} [options]
  * @returns {Promise<{ refreshed: number, failed: number }>}
  */
@@ -947,6 +954,10 @@ export async function refreshAiringSeries({ limit = 40 } = {}) {
      FROM seasons sn JOIN content c ON c.id = sn.content_id
      WHERE sn.airing_status = 'airing'
         OR (sn.airing_status = 'upcoming' AND sn.release_date <= current_date + 14)
+        OR (sn.airing_status = 'finished'
+            AND COALESCE(sn.end_date,
+                         sn.release_date + 7 * GREATEST(COALESCE(sn.episode_count, 0), 1))
+                >= current_date - ${SETTLE_DAYS})
      GROUP BY sn.series_id
      ORDER BY max(c.updated_at)
      LIMIT $1`,
@@ -959,6 +970,48 @@ export async function refreshAiringSeries({ limit = 40 } = {}) {
     } catch (error) {
       failed += 1
       console.error(`Airing refresh of series ${row.id} failed:`, error.message)
+    }
+  }
+  return { refreshed: rows.length - failed, failed }
+}
+
+/**
+ * Re-import a few released titles (shows, movies, specials) that have gone longest
+ * without one, so every title's scores keep following its sources after it airs, a
+ * slow lap of the whole catalog beside the airing refresh. Shows skip per-episode
+ * credits. The last attempt is kept in external_cache (kind 'scores'), set before the
+ * import so a title that keeps failing doesn't hold the head of the queue.
+ * @param {{ limit?: number }} [options]
+ * @returns {Promise<{ refreshed: number, failed: number }>}
+ */
+export async function refreshReleasedScores({ limit = 15 } = {}) {
+  const { rows } = await query(
+    `SELECT c.id::text AS id, c.kind
+     FROM content c
+     LEFT JOIN movies m ON m.content_id = c.id
+     LEFT JOIN series s ON s.content_id = c.id
+     LEFT JOIN specials sp ON sp.content_id = c.id
+     LEFT JOIN external_cache x ON x.kind = 'scores' AND x.content_id = c.id
+     WHERE c.kind IN ('series', 'movie', 'special')
+       AND COALESCE(m.release_date, s.release_date, sp.release_date) <= current_date
+     ORDER BY x.refreshed_at NULLS FIRST, c.id
+     LIMIT $1`,
+    [limit],
+  )
+  let failed = 0
+  for (const row of rows) {
+    await query(
+      `INSERT INTO external_cache (kind, content_id, data, refreshed_at)
+       VALUES ('scores', $1, '{}', now())
+       ON CONFLICT (kind, content_id) DO UPDATE SET refreshed_at = now()`,
+      [row.id],
+    )
+    try {
+      if (row.kind === 'series') await importSeries(row.id, { details: false })
+      else await importStandalone(row.id)
+    } catch (error) {
+      failed += 1
+      console.error(`Score refresh of ${row.kind} ${row.id} failed:`, error.message)
     }
   }
   return { refreshed: rows.length - failed, failed }

@@ -6,7 +6,7 @@ long run.
 
 ## Finding something to work on
 
-- Open tasks are **gigs**: GitHub issues on the gig board, also posted on our Discord.
+- Open tasks are **gigs**: GitHub issues on the gig board.
   [GIGS.md](GIGS.md) explains how to find and claim one.
 - Issues labelled [`good first issue`](https://github.com/anirudh-naveen/anilounge/labels/good%20first%20issue)
   are small and self-contained, and each one names the files to start from.
