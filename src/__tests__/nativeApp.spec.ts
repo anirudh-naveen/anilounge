@@ -136,8 +136,8 @@ describe('nativeApp (inside the iOS app)', () => {
   })
 
   it('opens off-site links in the in-app browser sheet', () => {
-    expect(click('https://discord.gg/example', '_blank')).toBe(true)
-    expect(browserOpen).toHaveBeenCalledWith({ url: 'https://discord.gg/example' })
+    expect(click('https://example.com/page', '_blank')).toBe(true)
+    expect(browserOpen).toHaveBeenCalledWith({ url: 'https://example.com/page' })
   })
 
   it("opens this site's new-tab links in place", () => {

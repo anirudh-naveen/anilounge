@@ -21,10 +21,6 @@
             Report a bug or suggest a feature with the
             <router-link to="/feedback">feedback form</router-link>.
           </li>
-          <li>
-            Chat with the team and other users on
-            <a :href="DISCORD_INVITE_URL" target="_blank" rel="noopener noreferrer">Discord</a>.
-          </li>
         </ul>
 
         <h2>Common Questions</h2>
@@ -71,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import { DISCORD_INVITE_URL, SUPPORT_EMAIL } from '@/utils/community'
+import { SUPPORT_EMAIL } from '@/utils/community'
 import { usePageMeta } from '@/composables/usePageMeta'
 
 // Keep in step with STATIC_PAGES in backend/src/services/seoService.js.

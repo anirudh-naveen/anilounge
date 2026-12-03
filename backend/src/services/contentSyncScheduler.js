@@ -1,7 +1,8 @@
 /**
  * Cron wrapper around DatabasePopulator for hourly TMDB/MAL catalog refresh, plus a
  * re-import of airing shows' seasons and episodes, and of the Upcoming (MAL) and
- * In Theatres (TMDB) lists, every six hours (catalogImport.js, contentSyncService.js).
+ * In Theatres (TMDB) lists, every six hours, and each run a few released titles for
+ * their scores (catalogImport.js, contentSyncService.js).
  * Domain service: start/stop scheduling, overlap guard, and last-run status.
  * Mutates Content via populateDatabase with clear:false and the process PostgreSQL pool.
  */
@@ -11,7 +12,7 @@ import DatabasePopulator, {
   ingestMalRankingByTypes,
   ingestTmdbNowPlayingMovies,
 } from './contentSyncService.js'
-import { refreshAiringSeries } from './catalogImport.js'
+import { refreshAiringSeries, refreshReleasedScores } from './catalogImport.js'
 import { hasSeriesStructure } from './seriesStructure.js'
 
 const DEFAULT_CRON = '0 * * * *'
@@ -19,6 +20,8 @@ const DEFAULT_CRON = '0 * * * *'
 const AIRING_REFRESH_MS = 6 * 60 * 60 * 1000
 const DEFAULT_TMDB_LIMIT = 40
 const DEFAULT_MAL_LIMIT = 40
+/** Released titles re-imported each run for their scores (a lap of the catalog every few days). */
+const DEFAULT_SCORE_LIMIT = 15
 
 let isRunning = false
 let lastSync = null
@@ -135,6 +138,13 @@ export async function runContentSync(trigger = 'manual') {
       airing = await refreshAiringSeries()
     }
 
+    let scores = null
+    if (await hasSeriesStructure()) {
+      scores = await refreshReleasedScores({
+        limit: parseLimit(process.env.CONTENT_SYNC_SCORE_LIMIT, DEFAULT_SCORE_LIMIT),
+      })
+    }
+
     let lists = null
     if (Date.now() - lastListRefresh >= AIRING_REFRESH_MS) {
       lastListRefresh = Date.now()
@@ -148,6 +158,7 @@ export async function runContentSync(trigger = 'manual') {
       finishedAt: new Date().toISOString(),
       stats,
       airing,
+      scores,
       lists,
     }
 
@@ -171,7 +182,8 @@ export async function runContentSync(trigger = 'manual') {
 /**
  * Register the cron task when sync is enabled and keys exist.
  * Env knobs: CONTENT_SYNC_ENABLED, CONTENT_SYNC_CRON (default hourly),
- * CONTENT_SYNC_TMDB_LIMIT / CONTENT_SYNC_MAL_LIMIT,
+ * CONTENT_SYNC_TMDB_LIMIT / CONTENT_SYNC_MAL_LIMIT, CONTENT_SYNC_SCORE_LIMIT (released
+ * titles whose scores are re-imported each run),
  * CONTENT_SYNC_RUN_ON_START plus CONTENT_SYNC_START_DELAY_MS.
  * @returns {import('node-cron').ScheduledTask | null}
  */
