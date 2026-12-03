@@ -3,16 +3,16 @@
  * else search, filter, and sort over everyone stored.
  *
  * Layer: domain service used by `entityController.browseEntities`. Reads only the
- * database. Trending characters are the most favourited main characters of titles
- * airing now or out in the last year, a few per series (`TRENDING_CHARACTERS`);
- * trending voice actors are who voices them. "Popularity" is the AniList favourites
- * count stored in a character's appearance importance (utils/entities.js
- * `characterImportanceScore`).
+ * database. Trending characters and voice actors come from titles airing now or out
+ * in the last year, anime and other animation taking turns (`trendingCte`).
+ * "Popularity" is the AniList favourites count stored in a character's appearance
+ * importance (utils/entities.js `characterImportanceScore`).
  */
 
 import { query, withReplica } from '../../config/postgres.js'
 import { escapeLike } from '../db/mongoFilter.js'
 import { characterPortraitPath } from '../utils/entities.js'
+import { ANILIST_ORIGIN_COUNTRIES } from './anilistService.js'
 
 export const PEOPLE_PAGE_SIZE = 24
 const RECENT_DAYS = 365
@@ -26,46 +26,86 @@ const LANGUAGES_TTL_MS = 60 * 60 * 1000
 
 let languagesCache = { at: 0, value: [] }
 
+const RECENT = (column) => `${column} BETWEEN current_date - ${RECENT_DAYS} AND current_date`
+/** SQL twin of utils/entities.js `isCharacterPortrait`: not an actor photo or placeholder. */
+const PORTRAIT = `c.image_path ~* '^https?://'
+  AND c.image_path !~* '(image\\.tmdb\\.org|questionmark|voiceactor|anilist.*/default\\.(jpe?g|png)$)'`
+const ANIME_COUNTRIES = [...ANILIST_ORIGIN_COUNTRIES].map((code) => `'${code}'`).join(', ')
+/** Anime: listed on MAL or AniList, or made where AniList lists animation from. */
+const ANIME = (alias, country) =>
+  `(${alias}.mal_id IS NOT NULL OR ${alias}.anilist_id IS NOT NULL
+    OR ${country} IN (${ANIME_COUNTRIES}))`
+/** TMDB cast entries that aren't one character (narrators, crowds, extra voices). */
+const NOT_A_CHARACTER = `c.name !~* '(narrator|additional voices|crowd|uncredited|himself|herself)'`
+
 /**
- * Trending characters, best first: main characters with an AniList entry (so their
- * appearance importance is AniList favourites) and a portrait, from titles airing now
- * or released in the last RECENT_DAYS, then from any title once those run out. A
- * series (through its seasons) or a standalone title gives at most PER_TITLE of them,
- * so one long-running franchise can't fill the page. Columns: character_id, root
- * (the series, else the title), work_id (the title it is trending for), favs, recent.
+ * Trending people, as SQL CTEs ending in `trending` (character_id, root, work_id,
+ * anime, recent, n, pool_rank). Titles airing now or released in the last RECENT_DAYS
+ * count first, any title once those run out. Anime and other animation are ranked
+ * apart and interleaved one for one, so neither crowds out the other:
+ * - anime: main characters with an AniList entry, by AniList favourites (stored in
+ *   the appearance importance, utils/entities.js `characterImportanceScore`);
+ * - other: the leading cast of the most popular titles on TMDB, by cast order.
+ * A series (through its seasons) or a standalone title gives at most PER_TITLE, so one
+ * long-running franchise can't fill the page.
+ * @param {{ portraits: boolean }} options - Only characters with their own portrait
+ *   (the Characters tab; TMDB has no character art, so most non-anime casts drop out).
+ * @returns {string}
  */
-const TRENDING_CHARACTERS = `
+function trendingCte({ portraits }) {
+  return `
   roots AS (
     SELECT sn.content_id AS work_id, sn.series_id AS root,
-           sn.airing_status = 'airing'
-             OR sn.release_date BETWEEN current_date - ${RECENT_DAYS} AND current_date AS recent
-    FROM seasons sn
+           ${ANIME('w', 'COALESCE(sn.origin_country, s.origin_country)')} AS anime,
+           sn.airing_status = 'airing' OR ${RECENT('sn.release_date')} AS recent, s.popularity AS pop
+    FROM seasons sn JOIN content w ON w.id = sn.content_id
+    LEFT JOIN series s ON s.content_id = sn.series_id
     UNION ALL
-    SELECT m.content_id, m.content_id,
-           m.release_date BETWEEN current_date - ${RECENT_DAYS} AND current_date
-    FROM movies m
+    SELECT s.content_id, s.content_id,
+           s.origin_country IN (${ANIME_COUNTRIES})
+             OR EXISTS (SELECT 1 FROM seasons x JOIN content xw ON xw.id = x.content_id
+                        WHERE x.series_id = s.content_id AND ${ANIME('xw', 'x.origin_country')}),
+           s.airing_status = 'airing' OR EXISTS (SELECT 1 FROM seasons x
+             WHERE x.series_id = s.content_id AND ${RECENT('x.release_date')}),
+           s.popularity
+    FROM series s
     UNION ALL
-    SELECT sp.content_id, sp.content_id,
-           sp.release_date BETWEEN current_date - ${RECENT_DAYS} AND current_date
-    FROM specials sp
+    SELECT m.content_id, m.content_id, ${ANIME('w', 'm.origin_country')},
+           ${RECENT('m.release_date')}, m.popularity
+    FROM movies m JOIN content w ON w.id = m.content_id
+    UNION ALL
+    SELECT sp.content_id, sp.content_id, ${ANIME('w', 'sp.origin_country')},
+           ${RECENT('sp.release_date')}, sp.popularity
+    FROM specials sp JOIN content w ON w.id = sp.content_id
   ),
   best AS (
-    SELECT DISTINCT ON (a.character_id) a.character_id, r.root, a.work_id,
-           a.importance % 1000000 AS favs, COALESCE(r.recent, false) AS recent
+    SELECT DISTINCT ON (a.character_id) a.character_id, r.root, a.work_id, r.anime,
+           COALESCE(r.recent, false) AS recent, COALESCE(r.pop, 0) AS pop,
+           a.importance % 1000000 AS favs
     FROM roots r
-    JOIN appearances a ON a.work_id = r.work_id AND a.role = 'main'
+    JOIN appearances a ON a.work_id = r.work_id
     JOIN content c ON c.id = a.character_id
-    WHERE c.anilist_id IS NOT NULL AND c.image_path IS NOT NULL
-    ORDER BY a.character_id, COALESCE(r.recent, false) DESC, a.importance % 1000000 DESC
+    WHERE (r.anime AND a.role = 'main' AND c.anilist_id IS NOT NULL
+           OR NOT r.anime AND a.role IN ('main', 'supporting') AND ${NOT_A_CHARACTER})
+      ${portraits ? `AND ${PORTRAIT}` : ''}
+    ORDER BY a.character_id, COALESCE(r.recent, false) DESC, a.importance DESC
   ),
-  trending AS (
+  capped AS (
     SELECT * FROM (
       SELECT best.*, row_number() OVER (
         PARTITION BY root ORDER BY recent DESC, favs DESC, character_id) AS n
       FROM best
     ) ranked
     WHERE n <= ${PER_TITLE}
+  ),
+  trending AS (
+    SELECT capped.*, row_number() OVER (
+      PARTITION BY anime
+      ORDER BY recent DESC, CASE WHEN anime THEN favs ELSE pop END DESC, n, character_id
+    ) AS pool_rank
+    FROM capped
   )`
+}
 
 /**
  * @param {Record<string, unknown>} raw - Request query.
@@ -168,14 +208,15 @@ function voiceCard(row) {
 async function trendingCharacters() {
   const { rows } = await withReplica(() =>
     query(
-      `WITH ${TRENDING_CHARACTERS}
-       SELECT c.id::text AS id, c.name, c.image_path, w.name AS work_name,
+      `WITH ${trendingCte({ portraits: true })}
+       SELECT c.id::text AS id, split_part(c.name, ' / ', 1) AS name, c.image_path,
+              w.name AS work_name,
               (SELECT count(DISTINCT x.work_id) FROM appearances x
                WHERE x.character_id = t.character_id)::int AS works
        FROM trending t
        JOIN content c ON c.id = t.character_id
        JOIN content w ON w.id = t.work_id
-       ORDER BY t.recent DESC, t.favs DESC, c.name
+       ORDER BY t.pool_rank, t.anime DESC
        LIMIT ${PEOPLE_PAGE_SIZE}`,
     ),
   )
@@ -183,28 +224,31 @@ async function trendingCharacters() {
 }
 
 /**
- * Who voices the trending characters: one voice per character (the Japanese one when
- * credited, from the trending title first), each voice once, ordered like its
- * best-known trending character.
+ * Who voices the trending characters (portrait or not): one voice with a photo per
+ * character (for anime the Japanese one when credited, from the trending title first),
+ * each voice once, ordered like its best-known trending character. A TMDB credit
+ * naming several characters ("Homer Simpson / Abe Simpson") shows the first.
  */
 async function trendingVoices() {
   const { rows } = await withReplica(() =>
     query(
-      `WITH ${TRENDING_CHARACTERS},
+      `WITH ${trendingCte({ portraits: false })},
        credited AS (
-         SELECT DISTINCT ON (t.character_id) t.character_id, t.recent, t.favs, vc.voice_id
+         SELECT DISTINCT ON (t.character_id) t.character_id, t.anime, t.pool_rank, vc.voice_id
          FROM trending t
          JOIN appearances a ON a.character_id = t.character_id
          JOIN voice_credits vc ON vc.appearance_id = a.id
          JOIN content v ON v.id = vc.voice_id
-         ORDER BY t.character_id, vc.language = 'Japanese' DESC, a.work_id = t.work_id DESC,
-                  v.image_path IS NOT NULL DESC, vc.voice_id
+         WHERE v.image_path IS NOT NULL
+         ORDER BY t.character_id, t.anime AND vc.language = 'Japanese' DESC,
+                  a.work_id = t.work_id DESC, vc.voice_id
        ),
        picked AS (
          SELECT DISTINCT ON (voice_id) * FROM credited
-         ORDER BY voice_id, recent DESC, favs DESC
+         ORDER BY voice_id, pool_rank
        )
-       SELECT p.id::text AS id, p.name, p.image_path, ch.name AS character_name,
+       SELECT p.id::text AS id, p.name, p.image_path,
+              split_part(ch.name, ' / ', 1) AS character_name,
               (SELECT array_agg(DISTINCT x.language) FROM voice_credits x
                WHERE x.voice_id = k.voice_id) AS languages,
               (SELECT count(DISTINCT xa.character_id) FROM voice_credits x
@@ -213,7 +257,7 @@ async function trendingVoices() {
        FROM picked k
        JOIN content p ON p.id = k.voice_id
        JOIN content ch ON ch.id = k.character_id
-       ORDER BY k.recent DESC, k.favs DESC, p.name
+       ORDER BY k.pool_rank, k.anime DESC
        LIMIT ${PEOPLE_PAGE_SIZE}`,
     ),
   )
