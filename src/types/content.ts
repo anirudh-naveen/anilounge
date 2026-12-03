@@ -9,6 +9,8 @@ export type CatalogEntityType = 'character' | 'voice_actor' | 'studio'
 
 export interface UnifiedContent {
   _id: string
+  /** A trimmed search-list row; fetch the full title before showing its details. */
+  summary?: boolean
   title: string
   englishTitle?: string
   nativeTitle?: string
