@@ -6,7 +6,7 @@
  */
 
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, shallowRef } from 'vue'
 import { contentAPI, entityAPI, watchlistAPI, matchesContentTypeFilter } from '@/services/api'
 import type { WatchlistData, WatchlistItem } from '@/types'
 import {
@@ -79,7 +79,9 @@ const seasonOrder = (season: Pick<UnifiedContent, 'seasonNumber' | 'partNumber'>
   (season.seasonNumber ?? 0) * 1000 + (season.partNumber ?? 0)
 
 export const useContentStore = defineStore('content', () => {
-  const allContent = ref<UnifiedContent[]>([])
+  // The whole catalog (~12k rows) for local search. Shallow: deep proxies on every row
+  // cost memory and time that iOS Safari can't spare, and rows are only ever replaced.
+  const allContent = shallowRef<UnifiedContent[]>([])
   const movies = ref<UnifiedContent[]>([])
   const tvShows = ref<UnifiedContent[]>([])
   const searchResults = ref<UnifiedContent[]>([])
@@ -229,8 +231,18 @@ export const useContentStore = defineStore('content', () => {
       type: contentType,
     }
     if (tab && tab !== 'popular') params.tab = tab
-    const response = await contentAPI.getContent(params)
-    return response.data.success ? (response.data.data as UnifiedContent[]) : []
+    // One retry: a fresh page load (most often on iOS, on cellular or while the tab is
+    // backgrounded) can drop a request, which would otherwise leave the rail empty.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const response = await contentAPI.getContent(params)
+        if (!response.data.success) throw new Error('Failed to load the catalog')
+        return response.data.data as UnifiedContent[]
+      } catch (err) {
+        if (attempt >= 1) throw err
+        await new Promise((resolve) => setTimeout(resolve, 800))
+      }
+    }
   }
 
   /**
@@ -239,7 +251,19 @@ export const useContentStore = defineStore('content', () => {
    * @param contentType - Which rails to fill (`movie` or `tv`).
    * @param force - When true, refetch even if that type is already cached.
    */
-  const loadCatalogRails = async (contentType: 'movie' | 'tv', force = false) => {
+  const railsInFlight: Partial<Record<'movie' | 'tv', Promise<void>>> = {}
+
+  const loadCatalogRails = (contentType: 'movie' | 'tv', force = false): Promise<void> => {
+    const pending = railsInFlight[contentType]
+    if (pending && !force) return pending
+    const run = fetchCatalogRails(contentType, force).finally(() => {
+      if (railsInFlight[contentType] === run) delete railsInFlight[contentType]
+    })
+    railsInFlight[contentType] = run
+    return run
+  }
+
+  const fetchCatalogRails = async (contentType: 'movie' | 'tv', force: boolean) => {
     if (contentType === 'movie') {
       if (movieRailsLoaded.value && !force) return
       movieRailsLoading.value = true
@@ -275,14 +299,43 @@ export const useContentStore = defineStore('content', () => {
 
   // Pull the full catalog once so search can run locally instead of hitting /search.
   // Seasons come as their own rows, so search lists them beside their series.
-  const ensureFullCatalog = async () => {
-    if (catalogSize.value > 0 && allContent.value.length >= catalogSize.value) return
+  // The catalog is larger than one page, so the rest is fetched in parallel; callers
+  // share one in-flight load, and a failed load can be retried by the next caller.
+  const CATALOG_PAGE = 10000
+  let fullCatalogLoaded = false
+  let fullCatalogInFlight: Promise<void> | null = null
 
-    const response = await contentAPI.getContent({ page: 1, limit: 10000, seasons: 1 })
-    if (response.data.success) {
-      allContent.value = response.data.data
-      catalogSize.value = response.data.pagination?.totalItems ?? response.data.data.length
+  const loadFullCatalog = async () => {
+    const fetchPage = (page: number) =>
+      contentAPI.getContent({ page, limit: CATALOG_PAGE, seasons: 1 })
+    const first = await fetchPage(1)
+    if (!first.data.success) throw new Error('Failed to load the catalog')
+    const totalPages = Number(first.data.pagination?.totalPages) || 1
+    const rest = await Promise.all(
+      Array.from({ length: Math.max(0, totalPages - 1) }, (_, i) => fetchPage(i + 2)),
+    )
+    const seen = new Set<string>()
+    const rows: UnifiedContent[] = []
+    for (const response of [first, ...rest]) {
+      for (const item of (response.data.data || []) as UnifiedContent[]) {
+        if (seen.has(item._id)) continue
+        seen.add(item._id)
+        rows.push(item)
+      }
     }
+    allContent.value = rows
+    catalogSize.value = rows.length
+    fullCatalogLoaded = true
+  }
+
+  const ensureFullCatalog = (): Promise<void> => {
+    if (fullCatalogLoaded) return Promise.resolve()
+    if (!fullCatalogInFlight) {
+      fullCatalogInFlight = loadFullCatalog().finally(() => {
+        fullCatalogInFlight = null
+      })
+    }
+    return fullCatalogInFlight
   }
 
   /**

@@ -900,7 +900,13 @@ onMounted(() => {
     filtersOpen.value = true
   }
 
-  void contentStore.ensureFullCatalog()
+  // Warm the search catalog (several MB) after the rails, so on a fresh load it doesn't
+  // compete with them for the connection. Searching before then loads it on demand.
+  void contentStore
+    .loadCatalogRails(browseType.value)
+    .catch(() => undefined)
+    .then(() => contentStore.ensureFullCatalog())
+    .catch((error) => console.error('Error preloading the search catalog:', error))
 
   if (authStore.isAuthenticated) {
     void contentStore.loadWatchlist()
