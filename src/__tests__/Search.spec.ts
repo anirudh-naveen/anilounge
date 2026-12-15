@@ -430,7 +430,12 @@ describe('Search series and seasons modes', () => {
     const { wrapper, titles } = await searchTitles('/search?type=tv')
     const auth = useAuthStore()
     auth.token = 'token'
-    auth.user = { id: 'u1', preferences: { favoriteGenres: [], searchView: 'series' } } as User
+    auth.user = {
+      id: 'u1',
+      username: 'u1',
+      email: 'u1@example.com',
+      preferences: { favoriteGenres: [], searchView: 'series' },
+    } as User
     await flushPromises()
     expect(titles()).toEqual(['Attack on Titan', 'Frieren'])
 
