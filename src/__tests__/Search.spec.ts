@@ -5,7 +5,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import Search from '@/views/Search.vue'
 import { defaultSearchFilters, hasActiveSearchFilters, useContentStore } from '@/stores/content'
 import type { UnifiedContent } from '@/types/content'
-import { contentAPI, entityAPI } from '@/services/api'
+import { authAPI, contentAPI, entityAPI } from '@/services/api'
+import { useAuthStore } from '@/stores/auth'
+import type { User } from '@/types'
 
 const toastInfo = vi.fn()
 
@@ -360,6 +362,7 @@ describe('Search browse rails', () => {
 describe('Search series and seasons modes', () => {
   beforeEach(() => {
     window.scrollTo = vi.fn()
+    localStorage.clear()
   })
 
   const catalog = [
@@ -383,7 +386,7 @@ describe('Search series and seasons modes', () => {
   ] as unknown as UnifiedContent[]
 
   const searchTitles = async (path: string) => {
-    const { wrapper, store } = await mountPage(path)
+    const { wrapper, store, router } = await mountPage(path)
     store.allContent = catalog
     vi.spyOn(store, 'searchContent').mockImplementation(async () => {
       store.searchResults = catalog
@@ -392,19 +395,61 @@ describe('Search series and seasons modes', () => {
     await wrapper.get('[data-testid="search-query"]').setValue('a')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    return { wrapper, titles: () => wrapper.findAll('.result-title').map((t) => t.text()) }
+    return {
+      wrapper,
+      router,
+      titles: () => wrapper.findAll('.result-title').map((t) => t.text()),
+    }
   }
 
-  it('lists series, with a one-season series only as the series', async () => {
+  it('lists seasons by default, keeping a one-season series as the series', async () => {
+    const { titles } = await searchTitles('/search?type=tv')
+    expect(titles()).toEqual(['Attack on Titan S1', 'Attack on Titan S2', 'Frieren'])
+  })
+
+  it('lists series in Series mode, with a one-season series only as the series', async () => {
+    const { wrapper, titles } = await searchTitles('/search?type=tv')
+    await wrapper.get('[data-testid="tv-view-series"]').trigger('click')
+    await flushPromises()
+    expect(titles()).toEqual(['Attack on Titan', 'Frieren'])
+  })
+
+  it('remembers picking Series for later searches on this device', async () => {
+    const first = await searchTitles('/search?type=tv')
+    await first.wrapper.get('[data-testid="tv-view-series"]').trigger('click')
+    await flushPromises()
+    expect(first.router.currentRoute.value.query.view).toBeUndefined()
+    first.wrapper.unmount()
+
     const { titles } = await searchTitles('/search?type=tv')
     expect(titles()).toEqual(['Attack on Titan', 'Frieren'])
   })
 
-  it('lists seasons in Seasons mode, keeping a one-season series as the series', async () => {
+  it("saves the pick to a signed-in user's preferences and follows the saved one", async () => {
+    const update = vi.spyOn(authAPI, 'updateProfile').mockResolvedValue({} as never)
     const { wrapper, titles } = await searchTitles('/search?type=tv')
+    const auth = useAuthStore()
+    auth.token = 'token'
+    auth.user = {
+      id: 'u1',
+      username: 'u1',
+      email: 'u1@example.com',
+      preferences: { favoriteGenres: [], searchView: 'series' },
+    } as User
+    await flushPromises()
+    expect(titles()).toEqual(['Attack on Titan', 'Frieren'])
+
     await wrapper.get('[data-testid="tv-view-seasons"]').trigger('click')
     await flushPromises()
+    expect(update).toHaveBeenCalledWith({ preferences: { searchView: 'seasons' } })
+    expect(auth.user?.preferences?.searchView).toBe('seasons')
     expect(titles()).toEqual(['Attack on Titan S1', 'Attack on Titan S2', 'Frieren'])
+    update.mockRestore()
+  })
+
+  it('lets ?view= in a link override the saved pick', async () => {
+    const { titles } = await searchTitles('/search?type=tv&view=series')
+    expect(titles()).toEqual(['Attack on Titan', 'Frieren'])
   })
 })
 

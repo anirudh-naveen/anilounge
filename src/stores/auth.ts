@@ -10,7 +10,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { authAPI, onSessionChange, refreshSession, setAccessToken } from '@/services/api'
-import type { User, LoginCredentials, RegisterData, UpdateProfileData } from '@/types'
+import type { User, LoginCredentials, RegisterData, UpdateProfileData, SearchView } from '@/types'
 import {
   connectWidgets,
   disconnectWidgets,
@@ -19,6 +19,8 @@ import {
 } from '@/utils/nativeApp'
 
 const DEMO_USER_EMAIL = 'demo@findanimation.com'
+/** This device's Search series/seasons choice, for signed-out visits. */
+const SEARCH_VIEW_KEY = 'anilounge:search-view'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
@@ -268,6 +270,46 @@ export const useAuthStore = defineStore('auth', () => {
       if (user.value) user.value = { ...user.value, profilePicture: undefined }
     })
 
+  const readDeviceSearchView = (): SearchView => {
+    try {
+      return localStorage.getItem(SEARCH_VIEW_KEY) === 'series' ? 'series' : 'seasons'
+    } catch {
+      return 'seasons'
+    }
+  }
+  const deviceSearchView = ref<SearchView>(readDeviceSearchView())
+
+  /**
+   * Remember how Search's Series tab lists results: on this device at once, and in the
+   * account's preferences when signed in (a failed save is only logged).
+   * @param view - `seasons` or `series`.
+   */
+  const saveSearchView = async (view: SearchView) => {
+    deviceSearchView.value = view
+    try {
+      localStorage.setItem(SEARCH_VIEW_KEY, view)
+    } catch {
+      // Storage full or blocked: the account preference still applies.
+    }
+    if (!user.value || !token.value) return
+    if (user.value.preferences?.searchView === view) return
+    user.value = {
+      ...user.value,
+      preferences: { favoriteGenres: [], ...user.value.preferences, searchView: view },
+    }
+    try {
+      await authAPI.updateProfile({ preferences: { searchView: view } })
+    } catch (err) {
+      console.error('Could not save the search view:', err)
+    }
+  }
+
+  /** The saved Search view: the account's, else this device's, else seasons. */
+  const searchView = computed<SearchView>(() => {
+    const saved = user.value?.preferences?.searchView
+    return saved === 'series' || saved === 'seasons' ? saved : deviceSearchView.value
+  })
+
   let restoring: Promise<void> | null = null
 
   /**
@@ -312,5 +354,7 @@ export const useAuthStore = defineStore('auth', () => {
     removeProfilePicture,
     restoreSession,
     signOutEverywhere,
+    searchView,
+    saveSearchView,
   }
 })

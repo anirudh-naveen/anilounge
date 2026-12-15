@@ -42,9 +42,14 @@ export interface User {
   watchlistImportedAt?: string | null
   preferences?: {
     favoriteGenres: string[]
+    /** Search's Series tab: each season (the default) or whole series. Not shown anywhere. */
+    searchView?: SearchView
   }
   watchlist?: WatchlistItem[]
 }
+
+/** How Search's Series tab lists results. */
+export type SearchView = 'seasons' | 'series'
 
 export interface LoginCredentials {
   email: string
@@ -63,8 +68,10 @@ export interface UpdateProfileData {
   /** Required by the server when `email` changes. */
   currentPassword?: string
   profilePicture?: string | null
+  /** Merged into the stored preferences: send only what changes. */
   preferences?: {
-    favoriteGenres: string[]
+    favoriteGenres?: string[]
+    searchView?: SearchView
   }
 }
 

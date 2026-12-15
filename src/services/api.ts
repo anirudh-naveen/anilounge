@@ -78,7 +78,7 @@ export interface SessionUser {
   role?: 'user' | 'admin' | 'creator'
   profilePicture?: string | null
   createdAt?: string
-  preferences?: { favoriteGenres: string[] }
+  preferences?: { favoriteGenres: string[]; searchView?: 'seasons' | 'series' }
 }
 
 /** Result of a cookie refresh: a new access token and user, or null when signed out. */
@@ -108,7 +108,13 @@ const requestRefresh = async (): Promise<RefreshedSession> => {
   // One retry covers another tab rotating the same cookie a moment earlier.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const response = await api.post('/auth/refresh', {}, { skipAuthRefresh: true })
+      // A second try still holding the same cookie means the rotated one never arrived
+      // (common when the app is suspended mid-request); the server then reissues it.
+      const response = await api.post(
+        '/auth/refresh',
+        {},
+        { skipAuthRefresh: true, headers: attempt ? { 'X-Refresh-Retry': '1' } : undefined },
+      )
       return response.data.data as RefreshedSession
     } catch (err) {
       const code = (err as { response?: { data?: { code?: string } } }).response?.data?.code

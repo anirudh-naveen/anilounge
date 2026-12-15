@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
-import api, { setAccessToken } from '@/services/api'
+import api, { refreshSession, setAccessToken } from '@/services/api'
 
 type Handler = (config: InternalAxiosRequestConfig) => { status: number; data: unknown }
 
@@ -69,5 +69,28 @@ describe('session refresh interceptor', () => {
 
     await Promise.all([api.get('/a'), api.get('/b'), api.get('/c')])
     expect(refreshes).toBe(1)
+  })
+})
+
+describe('refresh retry after a lost rotation', () => {
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter
+    setAccessToken(null)
+  })
+
+  it('marks the second refresh so the server can reissue a cookie that never arrived', async () => {
+    let refreshes = 0
+    const calls = useFakeServer(() => {
+      refreshes += 1
+      return refreshes === 1
+        ? { status: 401, data: { code: 'REFRESH_RACE' } }
+        : { status: 200, data: { data: { accessToken: 'fresh', user: { id: 'u1' } } } }
+    })
+
+    const session = await refreshSession()
+
+    expect(session?.accessToken).toBe('fresh')
+    expect(calls[0]?.headers?.['X-Refresh-Retry']).toBeUndefined()
+    expect(calls[1]?.headers?.['X-Refresh-Retry']).toBe('1')
   })
 })

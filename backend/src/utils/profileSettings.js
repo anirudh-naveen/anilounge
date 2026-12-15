@@ -1,8 +1,9 @@
 /**
  * Profile customization and preference normalization.
  *
- * Layer: utils. Coerces client-supplied profile settings and favorite-genre
- * preferences into the stored shape, dropping unknown keys and bad values.
+ * Layer: utils. Coerces client-supplied profile settings and preferences (favorite
+ * genres, Search's series/seasons view) into the stored shape, dropping unknown keys
+ * and bad values.
  */
 
 import { BADGES, USER_FRAME } from './badges.js'
@@ -24,7 +25,10 @@ export function normalizeAccent(value) {
   return null
 }
 /** Avatar frame picks: an emblem badge id or 'user' (plain ring); anything else (null) = automatic. */
-const FRAME_CHOICES = [...BADGES.filter((badge) => badge.emblem).map((badge) => badge.id), USER_FRAME]
+const FRAME_CHOICES = [
+  ...BADGES.filter((badge) => badge.emblem).map((badge) => badge.id),
+  USER_FRAME,
+]
 export const PROFILE_HEADLINE_MAX = 80
 export const PROFILE_BIO_MAX = 300
 const PREFERENCE_LIST_MAX = 30
@@ -81,13 +85,17 @@ export function normalizeProfileSettings(input, base = DEFAULT_PROFILE_SETTINGS)
   return { isPublic, accent, frame, headline, defaultTab, tabOrder, hiddenTabs, showConnections }
 }
 
+/** Search's Series tab: list each season, or whole series. Unset means seasons. */
+export const SEARCH_VIEWS = ['seasons', 'series']
+
 /**
- * Coerce the favorite genre list to trimmed, de-duplicated strings. Favorite studios
- * are not a preference: they are studio entities favorited from the catalog, so any
- * legacy `favoriteStudios` list is dropped.
+ * Coerce the favorite genre list to trimmed, de-duplicated strings, and keep
+ * `searchView` only when it is one of `SEARCH_VIEWS` (absent until the user picks one).
+ * Favorite studios are not a preference: they are studio entities favorited from the
+ * catalog, so any legacy `favoriteStudios` list is dropped.
  *
  * @param {unknown} input - Raw preferences object.
- * @returns {{ favoriteGenres: string[] }}
+ * @returns {{ favoriteGenres: string[], searchView?: 'seasons' | 'series' }}
  */
 export function normalizePreferences(input) {
   const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
@@ -102,5 +110,6 @@ export function normalizePreferences(input) {
     ].slice(0, PREFERENCE_LIST_MAX)
   return {
     favoriteGenres: clean(raw.favoriteGenres),
+    ...(SEARCH_VIEWS.includes(raw.searchView) ? { searchView: raw.searchView } : {}),
   }
 }

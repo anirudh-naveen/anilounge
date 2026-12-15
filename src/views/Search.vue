@@ -2,7 +2,7 @@
 <!--
   Search.vue — catalog browse and search view.
 
-  Movies/Series/Characters/Voice Actors toggle (Series has a Series/Seasons mode), search
+  Movies/Series/Characters/Voice Actors toggle (Series has a Seasons/Series mode: Seasons until the user picks Series, which is saved), search
   field, collapsible filters, and horizontal catalog rails (trending, in theatres / airing
   + this season, upcoming). Search results replace the rails. The Characters and Voice
   Actors tabs (`?type=character`, `?type=voice`) have their own filters and search
@@ -49,7 +49,7 @@
       <button
         type="button"
         class="app-bar-button"
-        :class="{ active: hasExtraFilters || seasonMode }"
+        :class="{ active: hasExtraFilters || (browseType === 'tv' && !seasonMode) }"
         aria-label="Filter and sort"
         data-testid="search-filters-toggle"
         @click="filterSheetOpen = true"
@@ -166,7 +166,7 @@
               <span class="tab-label-short">{{ tab.short }}</span>
             </button>
           </div>
-          <!-- Series mode lists whole series; Seasons mode lists each season instead.
+          <!-- Seasons mode (the default) lists each season; Series mode lists whole series.
              It drops down under the Series button while Series is picked. -->
           <Transition name="seasons-pop">
             <div
@@ -554,8 +554,16 @@ const setAppTab = (tab: AppTab) => setBrowseType(tab === 'people' ? lastPeopleTa
 const searching = computed(() =>
   peopleKind.value ? people.tabs[peopleKind.value].loading : contentStore.isLoading,
 )
-/** Series tab in Seasons mode (`?view=seasons`): results list seasons, not series. */
-const seasonMode = computed(() => browseType.value === 'tv' && route.query.view === 'seasons')
+/**
+ * Series tab in Seasons mode: results list each season, not the whole series. Seasons
+ * unless the user picked Series (saved in their preferences); `?view=` overrides both.
+ */
+const seasonMode = computed(() => {
+  if (browseType.value !== 'tv') return false
+  const view = route.query.view
+  if (view === 'series' || view === 'seasons') return view === 'seasons'
+  return authStore.searchView === 'seasons'
+})
 const hasExtraFilters = computed(() =>
   peopleKind.value
     ? hasActivePeopleFilters(people.tabs[peopleKind.value].filters)
@@ -743,11 +751,10 @@ watch(
 const setSeasonMode = (on: boolean) => {
   if (on === seasonMode.value) return
   const query = { ...route.query }
-  if (on) {
-    query.view = 'seasons'
-  } else {
-    delete query.view
-  }
+  const view = on ? 'seasons' : 'series'
+  // Picking one is the user's choice from now on, so it is saved, not kept in the URL.
+  delete query.view
+  void authStore.saveSearchView(view)
   currentPage.value = 1
   void router.replace({ query })
 }
