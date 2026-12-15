@@ -73,7 +73,9 @@ export const authenticateToken = async (req, res, next) => {
     }
 
     if (isBanned(user)) {
-      return res.status(403).json({ success: false, code: 'ACCOUNT_BANNED', message: BANNED_MESSAGE })
+      return res
+        .status(403)
+        .json({ success: false, code: 'ACCOUNT_BANNED', message: BANNED_MESSAGE })
     }
 
     req.user = user
@@ -153,7 +155,8 @@ export const refreshAccessToken = async (req, res) => {
   try {
     if (rejectMissingCsrfHeader(req, res)) return
 
-    const session = await rotateSession(req, res)
+    // Sent on the client's second try, after `REFRESH_RACE`.
+    const session = await rotateSession(req, res, { isRetry: req.get('X-Refresh-Retry') === '1' })
     if (session?.retry) {
       return res.status(401).json({
         success: false,

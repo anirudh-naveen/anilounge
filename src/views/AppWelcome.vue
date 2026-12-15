@@ -15,7 +15,6 @@
         Track every animated movie and series you watch, and share them with friends.
       </p>
 
-      <h2 class="welcome-why">Why you need an account</h2>
       <ul class="welcome-reasons">
         <li v-for="reason in REASONS" :key="reason.title">
           <strong>{{ reason.title }}</strong>
@@ -120,15 +119,6 @@ defineOptions({
   margin: 0 0 1.75rem;
   color: var(--text-secondary);
   line-height: 1.5;
-}
-
-.welcome-why {
-  margin: 0 0 0.75rem;
-  color: var(--coral-primary);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .welcome-reasons {
