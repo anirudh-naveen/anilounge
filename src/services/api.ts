@@ -78,7 +78,7 @@ export interface SessionUser {
   role?: 'user' | 'admin' | 'creator'
   profilePicture?: string | null
   createdAt?: string
-  preferences?: { favoriteGenres: string[] }
+  preferences?: { favoriteGenres: string[]; searchView?: 'seasons' | 'series' }
 }
 
 /** Result of a cookie refresh: a new access token and user, or null when signed out. */

@@ -237,7 +237,8 @@ export const getPublicProfile = async (req, res) => {
           profilePicture: user.profilePicture,
           bio: user.bio || '',
           createdAt: user.createdAt,
-          preferences: normalizePreferences(user.preferences),
+          // Only what the profile shows: other preferences (Search's view) stay private.
+          preferences: { favoriteGenres: normalizePreferences(user.preferences).favoriteGenres },
         },
         settings,
         connections,

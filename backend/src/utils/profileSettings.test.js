@@ -62,6 +62,16 @@ describe('normalizePreferences', () => {
       { favoriteGenres: [] },
     )
   })
+
+  it('keeps a valid Search series/seasons view and drops anything else', () => {
+    assert.deepEqual(normalizePreferences({ favoriteGenres: [], searchView: 'series' }), {
+      favoriteGenres: [],
+      searchView: 'series',
+    })
+    assert.deepEqual(normalizePreferences({ favoriteGenres: [], searchView: 'episodes' }), {
+      favoriteGenres: [],
+    })
+  })
 })
 
 describe('avatar frame pick', () => {
