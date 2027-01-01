@@ -29,8 +29,9 @@ describe('connection sync mapping', () => {
       progress: 12,
       repeat: 1,
       startedAt: { year: 2026, month: 1, day: 5 },
-      completedAt: { year: null, month: null, day: null },
     })
+    // A missing date is left out, so AniList's own date isn't cleared.
+    assert.equal('completedAt' in vars, false)
     assert.equal(anilistEntryVariables(21, { status: 'watching' }).scoreRaw, 0)
     assert.deepEqual(toFuzzyDate(new Date('2025-03-09T00:00:00Z')), { year: 2025, month: 3, day: 9 })
   })

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { lockCompletedProgress, reopenCompletedProgress, touchProgress } from './watchlistWrites.js'
+import {
+  completeAtLastEpisode,
+  lockCompletedProgress,
+  reopenCompletedProgress,
+  touchProgress,
+} from './watchlistWrites.js'
 
 describe('lockCompletedProgress', () => {
   it('moves a completed row to the last episode and remembers where it was', () => {
@@ -82,5 +87,43 @@ describe('touchProgress', () => {
     const item = { status: 'watching', currentEpisode: 5, updatedAt: before }
     touchProgress(item, 'watching', 4, true)
     assert.equal(item.importedAt, item.updatedAt)
+  })
+})
+
+describe('completeAtLastEpisode', () => {
+  const finished = { malStatus: 'finished_airing' }
+
+  it('completes a watching row moved to the last episode', () => {
+    const item = { status: 'watching', currentEpisode: 12 }
+    completeAtLastEpisode(item, 11, 12, finished)
+    assert.equal(item.status, 'completed')
+  })
+
+  it('leaves a row short of the last episode watching', () => {
+    const item = { status: 'watching', currentEpisode: 11 }
+    completeAtLastEpisode(item, 10, 12, finished)
+    assert.equal(item.status, 'watching')
+  })
+
+  it('leaves airing titles and unknown totals alone', () => {
+    const airing = { status: 'watching', currentEpisode: 1180 }
+    completeAtLastEpisode(airing, 1179, 1180, { malStatus: 'currently_airing' })
+    assert.equal(airing.status, 'watching')
+    const unknown = { status: 'watching', currentEpisode: 5 }
+    completeAtLastEpisode(unknown, 4, 0, finished)
+    assert.equal(unknown.status, 'watching')
+  })
+
+  it('leaves the row watching when the episode did not move', () => {
+    // Reopening a completed title to rewatch keeps it watching on the last episode.
+    const item = { status: 'watching', currentEpisode: 12 }
+    completeAtLastEpisode(item, 12, 12, finished)
+    assert.equal(item.status, 'watching')
+  })
+
+  it('leaves other statuses alone', () => {
+    const item = { status: 'on_hold', currentEpisode: 12 }
+    completeAtLastEpisode(item, 11, 12, finished)
+    assert.equal(item.status, 'on_hold')
   })
 })
