@@ -137,22 +137,25 @@ function isoDay(value) {
 }
 
 /**
- * AniList SaveMediaListEntry variables for a watchlist row.
+ * AniList SaveMediaListEntry variables for a watchlist row. A date the row doesn't have
+ * is left out rather than sent empty: an empty FuzzyDateInput clears AniList's date, and
+ * many rows (imports, backlog) have no dates while the AniList entry does. Same as MAL.
  * @param {number} mediaId
  * @param {object} item - Watchlist row.
  * @returns {object}
  */
 export function anilistEntryVariables(mediaId, item) {
   const rating = Number(item.rating)
-  return {
+  const variables = {
     mediaId,
     status: STATUS_TO_ANILIST[item.status] || 'PLANNING',
     scoreRaw: Number.isFinite(rating) && rating > 0 ? Math.round(rating * 10) : 0,
     progress: Math.max(0, Number(item.currentEpisode) || 0),
     repeat: Math.max(0, Number(item.rewatchCount) || 0),
-    startedAt: toFuzzyDate(item.startedOn),
-    completedAt: toFuzzyDate(item.completedOn),
   }
+  if (isoDay(item.startedOn)) variables.startedAt = toFuzzyDate(item.startedOn)
+  if (isoDay(item.completedOn)) variables.completedAt = toFuzzyDate(item.completedOn)
+  return variables
 }
 
 /**

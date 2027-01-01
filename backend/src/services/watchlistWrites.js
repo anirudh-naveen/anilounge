@@ -81,6 +81,25 @@ export function lockCompletedProgress(item, maxEpisodes) {
 }
 
 /**
+ * A watching row moved to the title's last episode becomes completed. Only when this
+ * edit moved the episode (a status change back to watching on the last episode stays),
+ * and not while the title is airing or announced: there the last episode is only the
+ * latest out (One Piece), not the end.
+ *
+ * @param {object} item - Watchlist row after this edit's status and episode, mutated in place.
+ * @param {number} episodeBefore - Row episode before the edit.
+ * @param {number} maxEpisodes - From `progressLimits(content)`.
+ * @param {{ malStatus?: string | null }} content - Catalog title.
+ * @returns {void}
+ */
+export function completeAtLastEpisode(item, episodeBefore, maxEpisodes, content) {
+  if (item.status !== 'watching' || !(maxEpisodes > 0)) return
+  if (content?.malStatus === 'currently_airing' || content?.malStatus === 'not_yet_aired') return
+  if (item.currentEpisode === episodeBefore || item.currentEpisode < maxEpisodes) return
+  item.status = 'completed'
+}
+
+/**
  * Moving a completed row back to watching returns it to the episode the user was on
  * before it was completed, unless this edit set the episode itself.
  *

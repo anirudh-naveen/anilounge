@@ -124,6 +124,15 @@ export function resolveFields(snapshots, { anime }) {
     sources[field] = source
   }
 
+  // A title has at least the episodes that have aired. AniList and MAL give no total for
+  // a long runner still airing, so the count can fall through to one TMDB season of it
+  // (One Piece: TMDB "Season 1", 61 episodes, while episode 1181 is next).
+  const aired = Number(fields.nextEpisodeNumber) - 1
+  if (Number(fields.episodeCount) > 0 && aired > Number(fields.episodeCount)) {
+    fields.episodeCount = aired
+    sources.episodeCount = sources.nextEpisodeNumber
+  }
+
   return { fields, sources, externalIds: mergeExternalIds(snapshots, order) }
 }
 

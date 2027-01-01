@@ -104,4 +104,18 @@ describe('resolveFields', () => {
     const { fields } = resolveFields({ tmdb: { title: 'Only' } }, { anime: false })
     assert.deepEqual(fields, { title: 'Only' })
   })
+
+  it('never counts fewer episodes than have aired', () => {
+    // One Piece: AniList/MAL give no total while airing; TMDB's season 1 says 61.
+    const airing = {
+      anilist: { airingStatus: 'airing', nextEpisodeNumber: 1181 },
+      tmdb: { episodeCount: 61 },
+    }
+    const { fields, sources } = resolveFields(airing, { anime: true })
+    assert.equal(fields.episodeCount, 1180)
+    assert.equal(sources.episodeCount, 'anilist')
+    // A known total ahead of the schedule stays.
+    const cour = { anilist: { episodeCount: 12, nextEpisodeNumber: 5 } }
+    assert.equal(resolveFields(cour, { anime: true }).fields.episodeCount, 12)
+  })
 })

@@ -24,6 +24,7 @@ import {
   applyContentRatingChange,
   applyListDetails,
   getEffectiveUserRating,
+  completeAtLastEpisode,
   lockCompletedProgress,
   progressLimits,
   reopenCompletedProgress,
@@ -451,6 +452,7 @@ export const addToWatchlist = async (req, res) => {
       existingItem.status = status || existingItem.status
       existingItem.rating = rating !== undefined ? rating : existingItem.rating
       setWatchedEpisode(existingItem, currentEpisode)
+      completeAtLastEpisode(existingItem, episodeBefore, maxEpisodes, content)
       lockCompletedProgress(existingItem, maxEpisodes)
       reopenCompletedProgress(existingItem, statusBefore, episodeBefore)
       existingItem.currentSeason =
@@ -691,6 +693,7 @@ export const updateWatchlistItem = async (req, res) => {
     if (status) watchlistItem.status = status
     if (rating !== undefined) watchlistItem.rating = rating
     setWatchedEpisode(watchlistItem, currentEpisode)
+    completeAtLastEpisode(watchlistItem, episodeBefore, maxEpisodes, content)
     lockCompletedProgress(watchlistItem, maxEpisodes)
     reopenCompletedProgress(watchlistItem, statusBefore, episodeBefore)
     if (currentSeason !== undefined) watchlistItem.currentSeason = currentSeason
